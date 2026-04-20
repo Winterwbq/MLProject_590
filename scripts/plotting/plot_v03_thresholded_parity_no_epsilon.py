@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-from matplotlib.ticker import LogFormatterMathtext
+from matplotlib.ticker import LogFormatterMathtext, LogLocator
 import numpy as np
 import pandas as pd
 
@@ -40,13 +40,15 @@ def plot_parity_thresholded(
     ax.scatter(x, y, s=10, alpha=0.35)
     lower = float(min(x.min(), y.min()))
     upper = float(max(x.max(), y.max()))
-    lo = lower / 1.5
-    hi = upper * 1.5
+    lo = 10.0 ** np.floor(np.log10(lower))
+    hi = 10.0 ** np.ceil(np.log10(upper))
     ax.plot([lo, hi], [lo, hi], color="black", linestyle="--", linewidth=1.0)
     ax.set_xlim(lo, hi)
     ax.set_ylim(lo, hi)
     ax.set_xscale("log")
     ax.set_yscale("log")
+    ax.xaxis.set_major_locator(LogLocator(base=10.0))
+    ax.yaxis.set_major_locator(LogLocator(base=10.0))
     ax.xaxis.set_major_formatter(LogFormatterMathtext(base=10.0))
     ax.yaxis.set_major_formatter(LogFormatterMathtext(base=10.0))
     ax.set_title(title, fontsize=18, fontweight="bold")
@@ -84,7 +86,7 @@ def main() -> None:
             / "ners590_v03_rate_const/training_random_case/evaluation/test_predictions_long.csv",
             "true_col": "true_rate_const",
             "pred_col": "predicted_rate_const",
-            "title": "RATE CONST Parity (No Epsilon, True > 1e-20)",
+            "title": "RATE CONST Predicted vs True",
             "out_path": args.results_root
             / "ners590_v03_joint_review/thresholded_no_epsilon/figures/parity_rate_const_random_case_gt_1e-20_no_epsilon.png",
         },
@@ -94,7 +96,7 @@ def main() -> None:
             / "ners590_v03_super_rate/training_random_case/evaluation/test_predictions_long.csv",
             "true_col": "true_super_rate",
             "pred_col": "predicted_super_rate",
-            "title": "SUPER RATE Parity (No Epsilon, True > 1e-20)",
+            "title": "SUPER RATE Predicted vs True",
             "out_path": args.results_root
             / "ners590_v03_joint_review/thresholded_no_epsilon/figures/parity_super_rate_random_case_gt_1e-20_no_epsilon.png",
         },

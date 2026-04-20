@@ -69,7 +69,6 @@ def _plot_task(df: pd.DataFrame, task: str, out_path: Path, threshold: float) ->
     color_map = {
         "ST-D-ET": "#1f77b4",
         "Joint-FFN (1H)": "#2ca02c",
-        "Joint-FFN (2H)": "#98df8a",
     }
 
     sns.set_theme(style="whitegrid")
@@ -139,7 +138,7 @@ def _build_specs(results_root: Path) -> list[ModelSpec]:
             true_col="true_super_rate",
             pred_col="predicted_super_rate",
         ),
-        # Joint models (single-head and two-head)
+        # Joint single-head model
         ModelSpec(
             task="RATE CONST",
             split="Random Case",
@@ -177,46 +176,6 @@ def _build_specs(results_root: Path) -> list[ModelSpec]:
             model_label="Joint-FFN (1H)",
             csv_path=results_root
             / "ners590_v03_multitask/training_power_holdout_10mJ/branch_evaluation/joint_single_head_mlp/evaluation/super_rate_test_predictions_long.csv",
-            true_col="true_super_rate",
-            pred_col="predicted_super_rate",
-        ),
-        ModelSpec(
-            task="RATE CONST",
-            split="Random Case",
-            strategy="Joint Two Head",
-            model_label="Joint-FFN (2H)",
-            csv_path=results_root
-            / "ners590_v03_multitask/training_random_case/branch_evaluation/joint_two_head_mlp/evaluation/rate_const_test_predictions_long.csv",
-            true_col="true_rate_const",
-            pred_col="predicted_rate_const",
-        ),
-        ModelSpec(
-            task="RATE CONST",
-            split="Power Holdout 10mJ",
-            strategy="Joint Two Head",
-            model_label="Joint-FFN (2H)",
-            csv_path=results_root
-            / "ners590_v03_multitask/training_power_holdout_10mJ/branch_evaluation/joint_two_head_mlp/evaluation/rate_const_test_predictions_long.csv",
-            true_col="true_rate_const",
-            pred_col="predicted_rate_const",
-        ),
-        ModelSpec(
-            task="SUPER RATE",
-            split="Random Case",
-            strategy="Joint Two Head",
-            model_label="Joint-FFN (2H)",
-            csv_path=results_root
-            / "ners590_v03_multitask/training_random_case/branch_evaluation/joint_two_head_mlp/evaluation/super_rate_test_predictions_long.csv",
-            true_col="true_super_rate",
-            pred_col="predicted_super_rate",
-        ),
-        ModelSpec(
-            task="SUPER RATE",
-            split="Power Holdout 10mJ",
-            strategy="Joint Two Head",
-            model_label="Joint-FFN (2H)",
-            csv_path=results_root
-            / "ners590_v03_multitask/training_power_holdout_10mJ/branch_evaluation/joint_two_head_mlp/evaluation/super_rate_test_predictions_long.csv",
             true_col="true_super_rate",
             pred_col="predicted_super_rate",
         ),

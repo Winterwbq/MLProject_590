@@ -17,7 +17,7 @@ from global_kin_ml.multitask_pipeline import run_multitask_family_finalist_evalu
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Refit/test the best saved single-head and two-head multitask configs for v03 "
+            "Refit/test the best saved single-head multitask configs for v03 "
             "without rerunning the 5-fold search."
         )
     )

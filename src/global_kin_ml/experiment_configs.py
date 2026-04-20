@@ -67,17 +67,17 @@ def build_rate_const_curated_configs() -> list[ModelConfig]:
             hyperparameters=dict(tree_params),
         ),
         ModelConfig(
-            model_key="latent__extra_trees__composition_pca_plus_log_en_log_power__k_8__n_200__d_12__leaf_1",
+            model_key="latent__extra_trees__composition_pca_plus_log_en_log_power__k_12__n_200__d_12__leaf_1",
             model_family="extra_trees",
             feature_set="composition_pca_plus_log_en_log_power",
-            latent_k=8,
+            latent_k=12,
             hyperparameters=dict(tree_params),
         ),
         ModelConfig(
-            model_key="latent__mlp__composition_pca_plus_log_en_log_power__k_8__w_256__layers_3__drop_0.0__wd_1e-05",
+            model_key="latent__mlp__composition_pca_plus_log_en_log_power__k_12__w_256__layers_3__drop_0.0__wd_1e-05",
             model_family="mlp",
             feature_set="composition_pca_plus_log_en_log_power",
-            latent_k=8,
+            latent_k=12,
             hyperparameters=_mlp_params(),
         ),
     ]
@@ -129,11 +129,18 @@ def build_super_rate_curated_configs() -> list[ModelConfig]:
             hyperparameters=_mlp_params(),
         ),
         ModelConfig(
-            model_key="latent__extra_trees__composition_pca_plus_log_en_log_power__k_8__n_200__d_12__leaf_1",
+            model_key="latent__extra_trees__composition_pca_plus_log_en_log_power__k_12__n_200__d_12__leaf_1",
             model_family="extra_trees",
             feature_set="composition_pca_plus_log_en_log_power",
-            latent_k=8,
+            latent_k=12,
             hyperparameters=dict(tree_params),
+        ),
+        ModelConfig(
+            model_key="latent__mlp__composition_pca_plus_log_en_log_power__k_12__w_256__layers_3__drop_0.0__wd_1e-05",
+            model_family="mlp",
+            feature_set="composition_pca_plus_log_en_log_power",
+            latent_k=12,
+            hyperparameters=_mlp_params(),
         ),
     ]
 
@@ -154,29 +161,5 @@ def build_multitask_configs() -> list[ModelConfig]:
             feature_set="composition_pca_plus_log_en_log_power",
             latent_k=None,
             hyperparameters={"hidden_width": 256, **common},
-        ),
-        ModelConfig(
-            model_key="joint__two_head_mlp__all_inputs_plus_log_en_log_power__w_256__layers_3__drop_0.0__wd_1e-05",
-            model_family="joint_two_head_mlp",
-            feature_set="all_inputs_plus_log_en_log_power",
-            latent_k=None,
-            hyperparameters={
-                "hidden_width": 256,
-                "rate_loss_weight": 0.5,
-                "super_loss_weight": 0.5,
-                **common,
-            },
-        ),
-        ModelConfig(
-            model_key="joint__two_head_mlp__composition_pca_plus_log_en_log_power__w_256__layers_3__drop_0.0__wd_1e-05",
-            model_family="joint_two_head_mlp",
-            feature_set="composition_pca_plus_log_en_log_power",
-            latent_k=None,
-            hyperparameters={
-                "hidden_width": 256,
-                "rate_loss_weight": 0.5,
-                "super_loss_weight": 0.5,
-                **common,
-            },
         ),
     ]

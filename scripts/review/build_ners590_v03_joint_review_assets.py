@@ -21,11 +21,16 @@ if str(SRC_DIR) not in sys.path:
 from global_kin_ml.evaluation import save_csv, save_figure
 
 
-STRATEGY_ORDER = ["Separate Task", "Joint Single Head", "Joint Two Head"]
+STRATEGY_ORDER = ["Separate Task", "Joint Single Head"]
 STRATEGY_COLORS = {
     "Separate Task": "#4C72B0",
     "Joint Single Head": "#DD8452",
-    "Joint Two Head": "#55A868",
+}
+MODEL_LABELS = {
+    "ridge": "Ridge",
+    "extra_trees": "ExtraTrees",
+    "mlp": "FFN",
+    "joint_single_head_mlp": "FFN",
 }
 
 
@@ -34,8 +39,6 @@ def _label_strategy(model_family: str, multitask: bool) -> str:
         return "Separate Task"
     if model_family == "joint_single_head_mlp":
         return "Joint Single Head"
-    if model_family == "joint_two_head_mlp":
-        return "Joint Two Head"
     return model_family
 
 
@@ -142,19 +145,180 @@ def _load_worst_reactions(task_key: str, strategy: str, split: str, results_dir:
     return frame
 
 
-def _annotate_bars(ax: plt.Axes, fmt: str = "{:.4f}") -> None:
+def _annotate_bars(ax: plt.Axes, fmt: str = "{:.4f}", fontsize: int = 8) -> None:
+    x_min, x_max = ax.get_xlim()
+    offset = max((x_max - x_min) * 0.012, 1e-12)
     for patch in ax.patches:
         width = patch.get_width()
-        if not pd.notna(width):
+        if not pd.notna(width) or width <= max(abs(x_max - x_min) * 1e-8, 1e-12):
             continue
         ax.text(
-            width,
+            width + offset,
             patch.get_y() + patch.get_height() / 2.0,
             fmt.format(width),
             ha="left",
             va="center",
-            fontsize=8,
+            fontsize=fontsize,
+            color="black",
+            clip_on=False,
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.75, "pad": 1.0},
         )
+
+
+def _model_form(row: pd.Series, multitask: bool = False) -> str:
+    if multitask:
+        return "Joint Single-Head"
+    return "Latent-output" if pd.notna(row.get("latent_k")) else "Direct"
+
+
+def _load_separate_validation_rows(task: str, split: str, results_dir: Path) -> list[dict[str, object]]:
+    leaderboard = pd.read_csv(results_dir / "tuning" / "model_leaderboard_summary.csv")
+    leaderboard = leaderboard[leaderboard["model_family"].isin(["ridge", "extra_trees", "mlp"])].copy()
+    rows = []
+    for _, row in leaderboard.iterrows():
+        rows.append(
+            {
+                "task": task,
+                "split": split,
+                "strategy": "Separate Task",
+                "model": MODEL_LABELS.get(str(row["model_family"]), row["model_family"]),
+                "form": _model_form(row),
+                "mean_validation_log_rmse": row["mean_validation_log_rmse"],
+                "mean_validation_log_mae": row.get("mean_validation_log_mae", pd.NA),
+                "mean_validation_log_r2": row.get("mean_validation_log_r2", pd.NA),
+                "source_csv": str(results_dir / "tuning" / "model_leaderboard_summary.csv"),
+                "model_key": row["model_key"],
+            }
+        )
+    return rows
+
+
+def _load_joint_validation_rows(
+    split: str,
+    branch_dir: Path,
+) -> list[dict[str, object]]:
+    selected = pd.read_csv(branch_dir / "selected_model.csv").iloc[0]
+    rows = []
+    for task, rmse_column, r2_column in [
+        ("RATE CONST", "mean_validation_rate_log_rmse", "mean_validation_rate_log_r2"),
+        ("SUPER RATE", "mean_validation_super_full_log_rmse", "mean_validation_super_full_log_r2"),
+    ]:
+        rows.append(
+            {
+                "task": task,
+                "split": split,
+                "strategy": "Joint Single Head",
+                "model": MODEL_LABELS.get(str(selected["model_family"]), selected["model_family"]),
+                "form": "Joint Single-Head",
+                "mean_validation_log_rmse": selected[rmse_column],
+                "mean_validation_log_mae": pd.NA,
+                "mean_validation_log_r2": selected[r2_column],
+                "source_csv": str(branch_dir / "selected_model.csv"),
+                "model_key": selected["model_key"],
+            }
+        )
+    return rows
+
+
+def _save_task_specific_validation_comparison(
+    rate_results_root: Path,
+    super_rate_results_root: Path,
+    multitask_results_root: Path,
+    split_key: str,
+    split_display: str,
+    output_dir: Path,
+    figures_dir: Path,
+) -> None:
+    validation_rows = []
+    separate_specs = [
+        ("RATE CONST", "Random Case", rate_results_root / "training_random_case"),
+        ("RATE CONST", split_display, rate_results_root / f"training_{split_key}"),
+        ("SUPER RATE", "Random Case", super_rate_results_root / "training_random_case"),
+        ("SUPER RATE", split_display, super_rate_results_root / f"training_{split_key}"),
+    ]
+    for task, split, results_dir in separate_specs:
+        validation_rows.extend(_load_separate_validation_rows(task, split, results_dir))
+
+    for split, split_dir in [("Random Case", "training_random_case"), (split_display, f"training_{split_key}")]:
+        validation_rows.extend(
+            _load_joint_validation_rows(
+                split=split,
+                branch_dir=multitask_results_root / split_dir / "branch_evaluation" / "joint_single_head_mlp",
+            )
+        )
+
+    comparison = pd.DataFrame(validation_rows)
+    comparison = (
+        comparison.sort_values(["task", "split", "strategy", "model", "form", "mean_validation_log_rmse"])
+        .groupby(["task", "split", "strategy", "model", "form"], as_index=False, dropna=False)
+        .first()
+        .sort_values(["task", "split", "mean_validation_log_rmse"])
+        .reset_index(drop=True)
+    )
+    save_csv(comparison, output_dir / "comparison_no_random_forest.csv")
+
+    task_specific = comparison[
+        ["task", "split", "strategy", "model", "form", "mean_validation_log_rmse", "model_key"]
+    ].rename(columns={"mean_validation_log_rmse": "task_validation_log_rmse"})
+    save_csv(task_specific, output_dir / "comparison_no_random_forest_task_specific_validation.csv")
+
+    best_by_task_split = (
+        comparison.sort_values(["task", "split", "mean_validation_log_rmse"])
+        .groupby(["task", "split"], as_index=False)
+        .first()
+    )
+    save_csv(
+        best_by_task_split[
+            ["task", "split", "strategy", "model", "form", "mean_validation_log_rmse", "model_key"]
+        ],
+        output_dir / "comparison_no_random_forest_best_by_task_split.csv",
+    )
+
+    leaderboard_rows = []
+    for task, split, results_dir in separate_specs:
+        leaderboard = pd.read_csv(results_dir / "tuning" / "model_leaderboard_summary.csv").nsmallest(
+            7, "mean_validation_log_rmse"
+        )
+        leaderboard.insert(0, "split", split)
+        leaderboard.insert(0, "task", task)
+        leaderboard_rows.append(leaderboard)
+    save_csv(pd.concat(leaderboard_rows, ignore_index=True), output_dir / "leaderboard_top7_combined.csv")
+
+    for task, filename in [
+        ("RATE CONST", "leaderboard_no_random_forest_rate_const_task_specific_val.png"),
+        ("SUPER RATE", "leaderboard_no_random_forest_super_rate_task_specific_val.png"),
+    ]:
+        plot_frame = task_specific[task_specific["task"] == task].copy()
+        plot_frame = plot_frame[plot_frame["model"] != "Ridge"].copy()
+        plot_frame["label"] = (
+            plot_frame["strategy"].replace({"Separate Task": "ST", "Joint Single Head": "Joint"})
+            + " | "
+            + plot_frame["form"].replace({"Joint Single-Head": "1H", "Latent-output": "Latent"})
+            + " "
+            + plot_frame["model"]
+        )
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5.4), sharex=False)
+        for ax, (split, subset) in zip(axes, plot_frame.groupby("split", sort=False), strict=False):
+            subset = subset.nsmallest(7, "task_validation_log_rmse")
+            sns.barplot(
+                data=subset,
+                x="task_validation_log_rmse",
+                y="label",
+                hue="model",
+                dodge=False,
+                ax=ax,
+            )
+            max_value = float(subset["task_validation_log_rmse"].max())
+            ax.set_xlim(0.0, max_value * 1.28)
+            _annotate_bars(ax, fmt="{:.4f}", fontsize=10)
+            ax.set_title(f"{task} | {split}", fontsize=13, fontweight="bold")
+            ax.set_xlabel("Task-specific validation log RMSE", fontsize=11)
+            ax.set_ylabel("")
+            ax.tick_params(axis="both", labelsize=10)
+            ax.legend_.remove() if ax.legend_ else None
+        fig.suptitle(f"{task} Model Comparison (Ridge excluded for readability)", fontsize=14, fontweight="bold")
+        fig.tight_layout(rect=[0, 0, 1, 0.94])
+        save_figure(fig, figures_dir / filename)
 
 
 def build_assets(
@@ -204,19 +368,18 @@ def build_assets(
 
     for split, split_dir in [("Random Case", "training_random_case"), (split_display, f"training_{split_key}")]:
         split_results_dir = multitask_results_root / split_dir
-        for family in ("joint_single_head_mlp", "joint_two_head_mlp"):
-            branch_dir = split_results_dir / "branch_evaluation" / family
-            for task, task_key in [("RATE CONST", "rate_const"), ("SUPER RATE", "super_rate")]:
-                summary_rows.append(
-                    _load_multitask_run(
-                        task=task,
-                        task_key=task_key,
-                        split=split,
-                        split_key="random_case" if split == "Random Case" else split_key,
-                        branch_dir=branch_dir,
-                        split_results_dir=split_results_dir,
-                    )
+        branch_dir = split_results_dir / "branch_evaluation" / "joint_single_head_mlp"
+        for task, task_key in [("RATE CONST", "rate_const"), ("SUPER RATE", "super_rate")]:
+            summary_rows.append(
+                _load_multitask_run(
+                    task=task,
+                    task_key=task_key,
+                    split=split,
+                    split_key="random_case" if split == "Random Case" else split_key,
+                    branch_dir=branch_dir,
+                    split_results_dir=split_results_dir,
                 )
+            )
 
     experiment_summary = pd.DataFrame(summary_rows)
     experiment_summary["strategy"] = pd.Categorical(
@@ -226,6 +389,15 @@ def build_assets(
     )
     experiment_summary = experiment_summary.sort_values(["task", "split", "strategy"]).reset_index(drop=True)
     save_csv(experiment_summary, output_dir / "experiment_summary.csv")
+    _save_task_specific_validation_comparison(
+        rate_results_root=rate_results_root,
+        super_rate_results_root=super_rate_results_root,
+        multitask_results_root=multitask_results_root,
+        split_key=split_key,
+        split_display=split_display,
+        output_dir=output_dir,
+        figures_dir=figures_dir,
+    )
 
     delta_rows = []
     for (task, split), group in experiment_summary.groupby(["task", "split"], dropna=False):

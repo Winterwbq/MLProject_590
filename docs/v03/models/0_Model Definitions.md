@@ -181,7 +181,6 @@ The compact labels in V03 result figures mean:
 | `FFN` | Feed-forward neural network, also called MLP in the code. |
 | `Ridge` | Ridge regression baseline. |
 | `Joint-FFN (1H)` | Joint single-head FFN. One network predicts RATE CONST and SUPER RATE together. |
-| `Joint-FFN (2H)` | Shared-backbone, two-head FFN. One shared trunk with separate RATE CONST and SUPER RATE heads. |
 
 ## 3. Separate-Task Direct Models
 
@@ -505,63 +504,6 @@ flowchart LR
 
 Interpretation: this model forces both target families to share the same hidden representation and the same final output mapping style. It is the simplest multitask neural baseline.
 
-### 6.2 Shared-Backbone Two-Head FFN
-
-The two-head model uses one shared hidden trunk but separate output heads:
-
-$$
-z_i
-=
-f_\theta(\phi(x_i)),
-$$
-
-$$
-\hat{T}_i^{rate}
-=
-W_{rate} z_i + b_{rate},
-$$
-
-$$
-\hat{T}_i^{super,active}
-=
-W_{super} z_i + b_{super}.
-$$
-
-Its training loss is:
-
-$$
-\mathcal{L}
-=
-0.5 \cdot
-\operatorname{MSE}
-\left(
-\hat{S}^{rate},
-S^{rate}
-\right)
-+
-0.5 \cdot
-\operatorname{MSE}
-\left(
-\hat{S}^{super},
-S^{super}
-\right),
-$$
-
-where `S` denotes standardized transformed targets inside neural-network training.
-
-Pipeline:
-
-```mermaid
-flowchart LR
-    A["Feature vector phi(x)"] --> B["Shared FFN backbone"]
-    B --> C1["RATE CONST head"]
-    B --> C2["SUPER RATE head"]
-    C1 --> D1["RATE CONST prediction<br/>204 outputs"]
-    C2 --> D2["Active SUPER RATE prediction<br/>then reconstruct full 204"]
-```
-
-Interpretation: this architecture is more physically motivated than the single-head model because it lets RATE CONST and SUPER RATE share a learned representation while still using task-specific output maps.
-
 ## 7. Condensed Leaderboard Feature-Set Mapping
 
 The condensed figures hide long model keys, so the feature-set choices are summarized here:
@@ -575,7 +517,6 @@ The condensed figures hide long model keys, so the feature-set choices are summa
 | `ST-D-Ridge` | Uses `full_nonconstant_plus_log_en_log_power`. |
 | `ST-L-Ridge` | Uses `composition_pca_plus_log_en_log_power` where shown. |
 | `Joint-FFN (1H)` | Uses `all_inputs_plus_log_en_log_power`. |
-| `Joint-FFN (2H)` | Random-case condensed chart uses `composition_pca_plus_log_en_log_power`; 10mJ holdout condensed chart uses `all_inputs_plus_log_en_log_power`. |
 
 Source table:
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import math
 import time
 from dataclasses import dataclass
@@ -14,7 +13,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-import torch
 
 from .data import load_parsed_dataset, parse_raw_dataset, validate_parsed_shapes
 from .evaluation import (
@@ -37,7 +35,7 @@ from .evaluation import (
     save_csv,
     save_figure,
 )
-from .models import DirectMLPModel, ModelConfig, RANDOM_STATE
+from .models import DirectMLPModel, ModelConfig
 from .preprocessing import (
     TargetSpec,
     TargetTransformer,
@@ -245,218 +243,13 @@ class JointSingleHeadModelWrapper:
         return self.predict_split_array(np.asarray(concat_predictions, dtype=float))
 
 
-class _DualHeadNetwork(torch.nn.Module):
-    def __init__(
-        self,
-        input_dim: int,
-        hidden_width: int,
-        hidden_layers: int,
-        dropout: float,
-        rate_dim: int,
-        super_dim: int,
-    ) -> None:
-        super().__init__()
-        layers: list[torch.nn.Module] = []
-        last_dim = input_dim
-        for _ in range(hidden_layers):
-            layers.append(torch.nn.Linear(last_dim, hidden_width))
-            layers.append(torch.nn.ReLU())
-            if dropout > 0.0:
-                layers.append(torch.nn.Dropout(dropout))
-            last_dim = hidden_width
-        self.backbone = torch.nn.Sequential(*layers)
-        self.rate_head = torch.nn.Linear(last_dim, rate_dim)
-        self.super_head = torch.nn.Linear(last_dim, super_dim)
-
-    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        features = self.backbone(x)
-        return self.rate_head(features), self.super_head(features)
-
-
-class SharedBackboneTwoHeadModel:
-    def __init__(self, config: ModelConfig, rate_dim: int, super_dim: int) -> None:
-        params = config.hyperparameters
-        self.hidden_width = int(params["hidden_width"])
-        self.hidden_layers = int(params["hidden_layers"])
-        self.dropout = float(params["dropout"])
-        self.weight_decay = float(params["weight_decay"])
-        self.learning_rate = float(params.get("learning_rate", 1e-3))
-        self.batch_size = int(params.get("batch_size", 256))
-        self.max_epochs = int(params.get("max_epochs", 120))
-        self.patience = int(params.get("patience", 15))
-        self.rate_loss_weight = float(params.get("rate_loss_weight", 0.5))
-        self.super_loss_weight = float(params.get("super_loss_weight", 0.5))
-        self.rate_dim = rate_dim
-        self.super_dim = super_dim
-        self.x_mean_: np.ndarray | None = None
-        self.x_scale_: np.ndarray | None = None
-        self.rate_mean_: np.ndarray | None = None
-        self.rate_scale_: np.ndarray | None = None
-        self.super_mean_: np.ndarray | None = None
-        self.super_scale_: np.ndarray | None = None
-        self.network: _DualHeadNetwork | None = None
-        self.device = torch.device("cpu")
-
-    def _fit_standardizer(self, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        mean = values.mean(axis=0)
-        scale = values.std(axis=0)
-        scale = np.where(scale < 1e-12, 1.0, scale)
-        return mean.astype(float), scale.astype(float)
-
-    def _transform(self, values: np.ndarray, mean: np.ndarray, scale: np.ndarray) -> np.ndarray:
-        return (np.asarray(values, dtype=float) - mean) / scale
-
-    def _inverse(self, values: np.ndarray, mean: np.ndarray, scale: np.ndarray) -> np.ndarray:
-        return np.asarray(values, dtype=float) * scale + mean
-
-    def fit(
-        self,
-        x_train: np.ndarray,
-        y_rate_train: np.ndarray,
-        y_super_train: np.ndarray,
-        x_val: np.ndarray | None = None,
-        y_rate_val: np.ndarray | None = None,
-        y_super_val: np.ndarray | None = None,
-        validation_score_callback=None,
-    ) -> "SharedBackboneTwoHeadModel":
-        torch.manual_seed(RANDOM_STATE)
-        np.random.seed(RANDOM_STATE)
-
-        self.x_mean_, self.x_scale_ = self._fit_standardizer(x_train)
-        self.rate_mean_, self.rate_scale_ = self._fit_standardizer(y_rate_train)
-        self.super_mean_, self.super_scale_ = self._fit_standardizer(y_super_train)
-
-        x_train_scaled = self._transform(x_train, self.x_mean_, self.x_scale_)
-        y_rate_train_scaled = self._transform(y_rate_train, self.rate_mean_, self.rate_scale_)
-        y_super_train_scaled = self._transform(y_super_train, self.super_mean_, self.super_scale_)
-
-        x_val_scaled = None
-        y_rate_val_scaled = None
-        y_super_val_scaled = None
-        if x_val is not None and y_rate_val is not None and y_super_val is not None:
-            x_val_scaled = self._transform(x_val, self.x_mean_, self.x_scale_)
-            y_rate_val_scaled = self._transform(y_rate_val, self.rate_mean_, self.rate_scale_)
-            y_super_val_scaled = self._transform(y_super_val, self.super_mean_, self.super_scale_)
-
-        self.network = _DualHeadNetwork(
-            input_dim=x_train.shape[1],
-            hidden_width=self.hidden_width,
-            hidden_layers=self.hidden_layers,
-            dropout=self.dropout,
-            rate_dim=self.rate_dim,
-            super_dim=self.super_dim,
-        ).to(self.device)
-        optimizer = torch.optim.Adam(
-            self.network.parameters(),
-            lr=self.learning_rate,
-            weight_decay=self.weight_decay,
-        )
-        loss_fn = torch.nn.MSELoss()
-
-        train_x = torch.tensor(x_train_scaled, dtype=torch.float32, device=self.device)
-        train_rate = torch.tensor(y_rate_train_scaled, dtype=torch.float32, device=self.device)
-        train_super = torch.tensor(y_super_train_scaled, dtype=torch.float32, device=self.device)
-
-        if x_val_scaled is not None and y_rate_val_scaled is not None and y_super_val_scaled is not None:
-            val_x = torch.tensor(x_val_scaled, dtype=torch.float32, device=self.device)
-            val_rate = torch.tensor(y_rate_val_scaled, dtype=torch.float32, device=self.device)
-            val_super = torch.tensor(y_super_val_scaled, dtype=torch.float32, device=self.device)
-        else:
-            val_x = None
-            val_rate = None
-            val_super = None
-
-        best_state = copy.deepcopy(self.network.state_dict())
-        best_score = float("inf")
-        patience_left = self.patience
-
-        for _epoch in range(self.max_epochs):
-            permutation = np.random.permutation(train_x.shape[0])
-            self.network.train()
-            for start in range(0, len(permutation), self.batch_size):
-                batch_indices = permutation[start : start + self.batch_size]
-                batch_x = train_x[batch_indices]
-                batch_rate = train_rate[batch_indices]
-                batch_super = train_super[batch_indices]
-                optimizer.zero_grad()
-                pred_rate, pred_super = self.network(batch_x)
-                loss = (
-                    self.rate_loss_weight * loss_fn(pred_rate, batch_rate)
-                    + self.super_loss_weight * loss_fn(pred_super, batch_super)
-                )
-                loss.backward()
-                optimizer.step()
-
-            self.network.eval()
-            with torch.no_grad():
-                if val_x is not None and val_rate is not None and val_super is not None:
-                    pred_rate, pred_super = self.network(val_x)
-                    if validation_score_callback is not None:
-                        unscaled_rate = self._inverse(
-                            pred_rate.cpu().numpy(),
-                            self.rate_mean_,
-                            self.rate_scale_,
-                        )
-                        unscaled_super = self._inverse(
-                            pred_super.cpu().numpy(),
-                            self.super_mean_,
-                            self.super_scale_,
-                        )
-                        score = float(validation_score_callback(unscaled_rate, unscaled_super))
-                    else:
-                        score = float(
-                            self.rate_loss_weight * loss_fn(pred_rate, val_rate).item()
-                            + self.super_loss_weight * loss_fn(pred_super, val_super).item()
-                        )
-                else:
-                    pred_rate, pred_super = self.network(train_x)
-                    score = float(
-                        self.rate_loss_weight * loss_fn(pred_rate, train_rate).item()
-                        + self.super_loss_weight * loss_fn(pred_super, train_super).item()
-                    )
-
-            if score < best_score - 1e-8:
-                best_score = score
-                best_state = copy.deepcopy(self.network.state_dict())
-                patience_left = self.patience
-            else:
-                patience_left -= 1
-                if patience_left <= 0:
-                    break
-
-        self.network.load_state_dict(best_state)
-        return self
-
-    def predict(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        if (
-            self.network is None
-            or self.x_mean_ is None
-            or self.x_scale_ is None
-            or self.rate_mean_ is None
-            or self.rate_scale_ is None
-            or self.super_mean_ is None
-            or self.super_scale_ is None
-        ):
-            raise RuntimeError("Model must be fit before prediction.")
-        x_scaled = self._transform(x, self.x_mean_, self.x_scale_)
-        tensor_x = torch.tensor(x_scaled, dtype=torch.float32, device=self.device)
-        self.network.eval()
-        with torch.no_grad():
-            pred_rate, pred_super = self.network(tensor_x)
-        rate_unscaled = self._inverse(pred_rate.cpu().numpy(), self.rate_mean_, self.rate_scale_)
-        super_unscaled = self._inverse(pred_super.cpu().numpy(), self.super_mean_, self.super_scale_)
-        return rate_unscaled, super_unscaled
-
-
 def build_multitask_model(
     config: ModelConfig,
     rate_dim: int,
     super_dim: int,
-) -> JointSingleHeadModelWrapper | SharedBackboneTwoHeadModel:
+) -> JointSingleHeadModelWrapper:
     if config.model_family == "joint_single_head_mlp":
         return JointSingleHeadModelWrapper(config=config, rate_dim=rate_dim)
-    if config.model_family == "joint_two_head_mlp":
-        return SharedBackboneTwoHeadModel(config=config, rate_dim=rate_dim, super_dim=super_dim)
     raise ValueError(f"Unsupported multitask model family: {config.model_family}")
 
 
