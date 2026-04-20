@@ -1,0 +1,10 @@
+parameter,unit,min,median,max,n_values,note
+Non-constant species input features,solver input fraction/density,0.0,1.742e-08,0.98,3082729,37 of 49 input columns retained; 12 constant columns removed
+E/N,V cm^2,1e-20,6e-16,1e-14,83317,reduced electric field
+Power deposition per pulse,mJ/cm^3,0.1,4.0,10.0,83317,13 power levels
+log10(E/N),log10(V cm^2),-20.0,-15.221848749616356,-14.0,83317,model feature
+log10(power),log10(mJ/cm^3),-1.0,0.6020599913279624,1.0,83317,model feature
+Rate coefficients Y1 (all entries),cm^3/s,0.0,5.869e-10,0.006326,16471686,204 target channels per case; includes zeros
+Rate coefficients Y1 (positive entries),cm^3/s,2.665e-46,1.801e-09,0.006326,14302298,positive fraction=0.868
+Super-elastic rate coefficients Y2 (all entries),cm^3/s,0.0,0.0,1.103e-06,16471686,204 target channels per case; includes zeros
+Super-elastic rate coefficients Y2 (positive entries),cm^3/s,1.518e-23,2.191e-09,1.103e-06,6481463,positive fraction=0.393

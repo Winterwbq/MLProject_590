@@ -22,3 +22,9 @@ __pycache__
 # Large generated experiment artifacts.
 results
 dataset
+Paper
+
+# Keep the small final-report reproducibility bundle trackable.
+!final_submission/
+!final_submission/results/
+!final_submission/results/**

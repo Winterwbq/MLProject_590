@@ -1,0 +1,14 @@
+source_file_id,source_file,power_label,power_mj,file_case_count,file_density_group_count,file_local_case_count,file_unique_e_over_n_count
+1,global_kin_boltz_0p1mJ.out,0.1mJ,0.1,6409,221,29,29
+2,global_kin_boltz_0p2mJ.out,0.2mJ,0.2,6409,221,29,29
+3,global_kin_boltz_0p5mJ.out,0.5mJ,0.5,6409,221,29,29
+4,global_kin_boltz_1mJ.out,1mJ,1.0,6409,221,29,29
+5,global_kin_boltz_2mJ.out,2mJ,2.0,6409,221,29,29
+6,global_kin_boltz_3mJ.out,3mJ,3.0,6409,221,29,29
+7,global_kin_boltz_4mJ.out,4mJ,4.0,6409,221,29,29
+8,global_kin_boltz_5mJ.out,5mJ,5.0,6409,221,29,29
+9,global_kin_boltz_6mJ.out,6mJ,6.0,6409,221,29,29
+10,global_kin_boltz_7mJ.out,7mJ,7.0,6409,221,29,29
+11,global_kin_boltz_8mJ.out,8mJ,8.0,6409,221,29,29
+12,global_kin_boltz_9mJ.out,9mJ,9.0,6409,221,29,29
+13,global_kin_boltz_10mJ.out,10mJ,10.0,6409,221,29,29
