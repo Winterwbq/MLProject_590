@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -332,6 +333,23 @@ def parse_raw_dataset(raw_path: Path, output_dir: Path) -> dict[str, Path]:
         )
     cases, metadata = module.parse_dataset(raw_path)
     return module.write_parser_outputs(cases, metadata, output_dir)
+
+
+def copy_parsed_dataset(source_dir: Path, output_dir: Path) -> dict[str, Path]:
+    """Copy an already parsed dataset into a training result folder."""
+    for filename in REQUIRED_PARSED_TABLES.values():
+        source_file = source_dir / filename
+        if not source_file.exists():
+            raise FileNotFoundError(f"Missing parsed dataset file: {source_file}")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    outputs: dict[str, Path] = {}
+    for source_file in source_dir.glob("*.csv"):
+        destination = output_dir / source_file.name
+        if source_file.resolve() != destination.resolve():
+            shutil.copy2(source_file, destination)
+        outputs[source_file.stem] = destination
+    return outputs
 
 
 def load_parsed_dataset(parsed_dir: Path) -> ParsedDataset:

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from .data import load_parsed_dataset, parse_raw_dataset, validate_parsed_shapes
+from .data import copy_parsed_dataset, load_parsed_dataset, parse_raw_dataset, validate_parsed_shapes
 from .evaluation import (
     build_prediction_frame,
     build_relative_error_frame,
@@ -41,7 +41,6 @@ from .preprocessing import (
     TargetTransformer,
     build_feature_transformer,
     build_split_assignment_frame,
-    create_group_holdout_splits,
     create_random_case_splits,
     filter_constant_target_columns,
     get_case_metadata_columns,
@@ -629,8 +628,7 @@ def run_multitask_training_experiment(
     results_dir: Path,
     feature_sets: list[str],
     configs: list[ModelConfig],
-    split_strategy: str = "random_case",
-    holdout_power_labels: list[str] | None = None,
+    parsed_dataset_path: Path | None = None,
 ) -> dict[str, Path]:
     experiment_start = time.perf_counter()
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -640,26 +638,21 @@ def run_multitask_training_experiment(
 
     print(
         "[multitask] start | "
-        f"split={split_strategy} | raw={raw_dataset_path} | results={results_dir}",
+        f"split=random_case | raw={raw_dataset_path} | "
+        f"parsed={parsed_dataset_path or 'auto-parse'} | results={results_dir}",
         flush=True,
     )
 
     parsed_dir = output_dirs["data"] / "parsed"
-    parse_raw_dataset(raw_dataset_path, parsed_dir)
+    if parsed_dataset_path is not None:
+        copy_parsed_dataset(parsed_dataset_path, parsed_dir)
+    else:
+        parse_raw_dataset(raw_dataset_path, parsed_dir)
     dataset = load_parsed_dataset(parsed_dir)
     verification_rows = validate_parsed_shapes(dataset)
 
     inputs = dataset.training_inputs.copy()
-    if split_strategy == "random_case":
-        splits = create_random_case_splits(total_cases=len(inputs))
-    elif split_strategy == "power_holdout":
-        if "power_label" not in inputs.columns:
-            raise ValueError("power_holdout split requires power_label in training_inputs.")
-        if not holdout_power_labels:
-            raise ValueError("holdout_power_labels must be provided for power_holdout.")
-        splits = create_group_holdout_splits(inputs["power_label"], holdout_power_labels)
-    else:
-        raise ValueError(f"Unsupported split_strategy: {split_strategy}")
+    splits = create_random_case_splits(total_cases=len(inputs))
 
     split_assignment = build_split_assignment_frame(inputs, splits)
     save_csv(split_assignment, output_dirs["data_snapshots"] / "split_assignments.csv")
@@ -1084,8 +1077,6 @@ def run_multitask_training_experiment(
 def run_multitask_family_finalist_evaluations(
     results_dir: Path,
     configs: list[ModelConfig],
-    split_strategy: str,
-    holdout_power_labels: list[str] | None = None,
 ) -> Path:
     """Refit and test the best saved validation config for each multitask model family."""
     branch_root = results_dir / "branch_evaluation"
@@ -1094,16 +1085,7 @@ def run_multitask_family_finalist_evaluations(
     dataset = load_parsed_dataset(parsed_dir)
     inputs = dataset.training_inputs.copy()
 
-    if split_strategy == "random_case":
-        splits = create_random_case_splits(total_cases=len(inputs))
-    elif split_strategy == "power_holdout":
-        if "power_label" not in inputs.columns:
-            raise ValueError("power_holdout split requires power_label in training_inputs.")
-        if not holdout_power_labels:
-            raise ValueError("holdout_power_labels must be provided for power_holdout.")
-        splits = create_group_holdout_splits(inputs["power_label"], holdout_power_labels)
-    else:
-        raise ValueError(f"Unsupported split_strategy: {split_strategy}")
+    splits = create_random_case_splits(total_cases=len(inputs))
 
     rate_bundle = _build_task_bundle(
         dataset=dataset,

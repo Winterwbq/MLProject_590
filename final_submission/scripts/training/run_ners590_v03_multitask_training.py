@@ -9,16 +9,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from utils.runner_utils import (
     REPO_ROOT,
-    build_holdout_suffix,
     ensure_src_on_path,
     format_seconds,
-    resolve_holdout_power_labels,
 )
 
 ensure_src_on_path(REPO_ROOT)
 
 from global_kin_ml.experiment_configs import build_multitask_configs
-from global_kin_ml.multitask_pipeline import run_multitask_training_experiment
+from global_kin_ml.multitask_pipeline import (
+    run_multitask_family_finalist_evaluations,
+    run_multitask_training_experiment,
+)
 
 
 def main() -> None:
@@ -38,24 +39,28 @@ def main() -> None:
         help="Canonical results root for multitask v03 outputs.",
     )
     parser.add_argument(
-        "--holdout-power-labels",
-        nargs="+",
-        default=None,
-        help="Optional explicit holdout power labels. Defaults to the highest available power.",
+        "--parsed-dir",
+        type=Path,
+        default=REPO_ROOT / "results" / "ners590_v03_analysis" / "parsed",
+        help="Optional shared parsed dataset directory. If it exists, training reuses it instead of parsing raw files again.",
     )
     args = parser.parse_args()
 
     configs = build_multitask_configs()
     feature_sets = sorted({config.feature_set for config in configs})
-    holdout_power_labels = resolve_holdout_power_labels(args.raw_dir, args.holdout_power_labels)
-    holdout_suffix = build_holdout_suffix(holdout_power_labels)
     run_start = time.perf_counter()
 
     print(
         "[runner] multitask v03 start | "
-        f"raw_dir={args.raw_dir} | results_root={args.results_root} | holdout={holdout_power_labels}",
+        f"raw_dir={args.raw_dir} | parsed_dir={args.parsed_dir} | results_root={args.results_root}",
         flush=True,
     )
+
+    parsed_dataset_path = args.parsed_dir if args.parsed_dir.exists() else None
+    if parsed_dataset_path is None:
+        print("[runner] parsed_dir not found; training will parse raw files", flush=True)
+    else:
+        print(f"[runner] reusing parsed dataset: {parsed_dataset_path}", flush=True)
 
     random_results = args.results_root / "training_random_case"
     split_start = time.perf_counter()
@@ -65,31 +70,15 @@ def main() -> None:
         results_dir=random_results,
         feature_sets=feature_sets,
         configs=configs,
-        split_strategy="random_case",
+        parsed_dataset_path=parsed_dataset_path,
+    )
+    run_multitask_family_finalist_evaluations(
+        results_dir=random_results,
+        configs=configs,
     )
     print(
         f"[runner] completed split=random_case | elapsed={format_seconds(time.perf_counter() - split_start)} | "
         f"path={random_results}",
-        flush=True,
-    )
-
-    holdout_results = args.results_root / f"training_power_holdout_{holdout_suffix}"
-    split_start = time.perf_counter()
-    print(
-        f"[runner] start split=power_holdout ({','.join(holdout_power_labels)}) -> {holdout_results}",
-        flush=True,
-    )
-    run_multitask_training_experiment(
-        raw_dataset_path=args.raw_dir,
-        results_dir=holdout_results,
-        feature_sets=feature_sets,
-        configs=configs,
-        split_strategy="power_holdout",
-        holdout_power_labels=holdout_power_labels,
-    )
-    print(
-        f"[runner] completed split=power_holdout | elapsed={format_seconds(time.perf_counter() - split_start)} | "
-        f"path={holdout_results}",
         flush=True,
     )
 

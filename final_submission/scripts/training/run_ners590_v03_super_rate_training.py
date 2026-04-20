@@ -2,11 +2,22 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from utils.runner_utils import REPO_ROOT, run_subprocess_step
+from utils.runner_utils import (
+    REPO_ROOT,
+    ensure_src_on_path,
+    format_seconds,
+    remap_ambiguous_v03_results_root,
+)
+
+ensure_src_on_path(REPO_ROOT)
+
+from global_kin_ml.experiment_configs import build_super_rate_curated_configs
+from global_kin_ml.pipeline import run_training_experiment
 
 
 def main() -> None:
@@ -26,25 +37,55 @@ def main() -> None:
         help="Canonical results root for v03 SUPER RATE training outputs.",
     )
     parser.add_argument(
-        "--holdout-power-labels",
-        nargs="+",
-        default=None,
-        help="Optional explicit holdout power labels. Defaults to the highest available power.",
+        "--parsed-dir",
+        type=Path,
+        default=REPO_ROOT / "results" / "ners590_v03_analysis" / "parsed",
+        help="Optional shared parsed dataset directory to reuse instead of parsing raw files again.",
     )
     args = parser.parse_args()
+    args.results_root = remap_ambiguous_v03_results_root(
+        raw_dir=args.raw_dir,
+        results_root=args.results_root,
+        canonical_name="ners590_v03_super_rate",
+    )
 
-    cmd = [
-        sys.executable,
-        "scripts/training/train_ners590_super_rate.py",
-        "--raw-dir",
-        str(args.raw_dir),
-        "--results-root",
-        str(args.results_root),
-    ]
-    if args.holdout_power_labels:
-        cmd.extend(["--holdout-power-labels", *args.holdout_power_labels])
+    configs = build_super_rate_curated_configs()
+    feature_sets = sorted({config.feature_set for config in configs})
+    run_start = time.perf_counter()
+    print(
+        "[runner] SUPER RATE pipeline start | "
+        f"raw_dir={args.raw_dir} | parsed_dir={args.parsed_dir} | results_root={args.results_root}",
+        flush=True,
+    )
 
-    run_subprocess_step(cmd=cmd, cwd=REPO_ROOT, log_prefix="[v03-super-rate]")
+    parsed_dataset_path = args.parsed_dir if args.parsed_dir.exists() else None
+    if parsed_dataset_path is None:
+        print("[runner] parsed_dir not found; training will parse raw files", flush=True)
+    else:
+        print(f"[runner] reusing parsed dataset: {parsed_dataset_path}", flush=True)
+
+    random_results = args.results_root / "training_random_case"
+    split_start = time.perf_counter()
+    print(f"[runner] start split=random_case -> {random_results}", flush=True)
+    run_training_experiment(
+        raw_dataset_path=args.raw_dir,
+        results_dir=random_results,
+        feature_sets=feature_sets,
+        configs=configs,
+        target_name="super_rate",
+        drop_constant_targets=True,
+        parsed_dataset_path=parsed_dataset_path,
+    )
+    print(
+        f"[runner] completed split=random_case | elapsed={format_seconds(time.perf_counter() - split_start)} | "
+        f"path={random_results}",
+        flush=True,
+    )
+
+    print(
+        f"[runner] SUPER RATE pipeline done | total_elapsed={format_seconds(time.perf_counter() - run_start)}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

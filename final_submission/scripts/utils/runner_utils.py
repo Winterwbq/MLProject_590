@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -30,29 +28,6 @@ def format_seconds(seconds: float) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
-def infer_power_label(raw_file: Path) -> tuple[float, str]:
-    match = re.search(r"(\d+(?:[p\.]\d+)?)mJ", raw_file.name, flags=re.IGNORECASE)
-    if match is None:
-        raise ValueError(f"Could not parse power label from filename: {raw_file.name}")
-    token = match.group(1).replace("p", ".").replace("P", ".")
-    value = float(token)
-    return value, f"{value:g}mJ"
-
-
-def resolve_holdout_power_labels(raw_dir: Path, requested: list[str] | None) -> list[str]:
-    if requested:
-        return requested
-    candidates = [infer_power_label(path) for path in raw_dir.glob("*.out")]
-    if not candidates:
-        raise FileNotFoundError(f"No .out files found in {raw_dir}")
-    _value, label = max(candidates, key=lambda item: item[0])
-    return [label]
-
-
-def build_holdout_suffix(labels: list[str]) -> str:
-    return "_".join(label.replace(".", "p") for label in labels)
-
-
 def remap_ambiguous_v03_results_root(
     *,
     raw_dir: Path,
@@ -69,8 +44,3 @@ def remap_ambiguous_v03_results_root(
         )
         return canonical
     return results_root
-
-
-def run_subprocess_step(*, cmd: list[str], cwd: Path, log_prefix: str) -> None:
-    print(f"{log_prefix} running: {' '.join(cmd)}", flush=True)
-    subprocess.run(cmd, check=True, cwd=cwd)

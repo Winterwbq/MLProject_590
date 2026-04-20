@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .data import load_parsed_dataset, parse_raw_dataset, validate_parsed_shapes
+from .data import copy_parsed_dataset, load_parsed_dataset, parse_raw_dataset, validate_parsed_shapes
 from .evaluation import (
     build_prediction_frame,
     build_relative_error_frame,
@@ -40,14 +40,11 @@ from .preprocessing import (
     TargetTransformer,
     build_feature_transformer,
     build_split_assignment_frame,
-    create_group_holdout_splits,
     create_random_case_splits,
     filter_constant_target_columns,
     get_case_metadata_columns,
     get_target_spec,
 )
-from .reporting import export_experiment_report
-
 warnings.filterwarnings("ignore", category=RuntimeWarning, module="sklearn")
 
 
@@ -394,14 +391,12 @@ def _oracle_frames_for_eval(
 def run_training_experiment(
     raw_dataset_path: Path,
     results_dir: Path,
-    report_output_path: Path | None = None,
     max_configs: int | None = None,
     feature_sets: list[str] | None = None,
-    split_strategy: str = "random_case",
-    holdout_power_labels: list[str] | None = None,
     configs: list[ModelConfig] | None = None,
     target_name: str = "rate_const",
     drop_constant_targets: bool = False,
+    parsed_dataset_path: Path | None = None,
 ) -> dict[str, Path]:
     experiment_start = time.perf_counter()
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -411,7 +406,8 @@ def run_training_experiment(
 
     print(
         "[training] start | "
-        f"target={target_name} | split={split_strategy} | raw={raw_dataset_path} | results={results_dir}",
+        f"target={target_name} | split=random_case | raw={raw_dataset_path} | "
+        f"parsed={parsed_dataset_path or 'auto-parse'} | results={results_dir}",
         flush=True,
     )
 
@@ -420,7 +416,12 @@ def run_training_experiment(
 
     parsed_dir = output_dirs["data"] / "parsed"
     parse_start = time.perf_counter()
-    parse_raw_dataset(raw_dataset_path, parsed_dir)
+    if parsed_dataset_path is not None:
+        copy_parsed_dataset(parsed_dataset_path, parsed_dir)
+        parse_description = "Parsed dataset tables copied from the shared parsed dataset folder."
+    else:
+        parse_raw_dataset(raw_dataset_path, parsed_dir)
+        parse_description = "Parsed dataset tables regenerated from the raw .out file."
     dataset = load_parsed_dataset(parsed_dir)
     parse_elapsed = time.perf_counter() - parse_start
     verification_rows.extend(validate_parsed_shapes(dataset))
@@ -428,7 +429,7 @@ def run_training_experiment(
         {
             "category": "data",
             "path": str(parsed_dir),
-            "description": "Parsed dataset tables regenerated from the raw .out file.",
+            "description": parse_description,
         }
     )
 
@@ -443,20 +444,11 @@ def run_training_experiment(
         flush=True,
     )
 
-    if split_strategy == "random_case":
-        splits = create_random_case_splits(total_cases=len(inputs))
-    elif split_strategy == "power_holdout":
-        if "power_label" not in inputs.columns:
-            raise ValueError("power_holdout split requires power_label in training_inputs.")
-        if not holdout_power_labels:
-            raise ValueError("holdout_power_labels must be provided for power_holdout.")
-        splits = create_group_holdout_splits(inputs["power_label"], holdout_power_labels)
-    else:
-        raise ValueError(f"Unsupported split_strategy: {split_strategy}")
+    splits = create_random_case_splits(total_cases=len(inputs))
     print(
         "[training] split ready | "
         f"trainval={len(splits.trainval_indices)} | test={len(splits.test_indices)} | "
-        f"folds={len(splits.validation_folds)} | holdout={holdout_power_labels or []}",
+        f"folds={len(splits.validation_folds)}",
         flush=True,
     )
     split_assignment = build_split_assignment_frame(inputs, splits)
@@ -472,11 +464,10 @@ def run_training_experiment(
     split_metadata_rows = [
         {
             "split_name": "locked_test",
-            "split_strategy": split_strategy,
+            "split_strategy": "random_case",
             "seed": 42,
             "trainval_case_count": len(splits.trainval_indices),
             "test_case_count": len(splits.test_indices),
-            "holdout_power_labels": "|".join(holdout_power_labels or []),
             "target_name": target_spec.name,
             "target_display_name": target_spec.display_name,
         }
@@ -1152,10 +1143,6 @@ def run_training_experiment(
         flush=True,
     )
 
-    if report_output_path is not None:
-        print(f"[training] exporting report -> {report_output_path}", flush=True)
-        export_experiment_report(results_dir=results_dir, output_path=report_output_path)
-
     total_elapsed = time.perf_counter() - experiment_start
     print(
         "[training] done | "
@@ -1168,5 +1155,4 @@ def run_training_experiment(
         "manifest": results_dir / "output_manifest.csv",
         "selected_model": output_dirs["tuning"] / "selected_model.csv",
         "overall_metrics": output_dirs["evaluation"] / "test_overall_metrics.csv",
-        "report": report_output_path if report_output_path is not None else Path(),
     }

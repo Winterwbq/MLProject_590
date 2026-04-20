@@ -449,38 +449,6 @@ def create_random_case_splits(
     )
 
 
-def create_group_holdout_splits(
-    groups: pd.Series,
-    holdout_group_values: list[object],
-    val_seeds: tuple[int, ...] = (7, 21, 42, 84, 126),
-) -> ExperimentSplits:
-    group_array = groups.to_numpy()
-    holdout_mask = np.isin(group_array, np.array(holdout_group_values, dtype=object))
-    test_indices = np.where(holdout_mask)[0]
-    trainval_indices = np.where(~holdout_mask)[0]
-    folds = []
-    for fold_id, seed in enumerate(val_seeds, start=1):
-        fold_train, fold_val = train_test_split(
-            trainval_indices,
-            test_size=0.20,
-            random_state=seed,
-            shuffle=True,
-        )
-        folds.append(
-            ValidationFold(
-                fold_id=fold_id,
-                seed=seed,
-                train_indices=np.sort(fold_train),
-                val_indices=np.sort(fold_val),
-            )
-        )
-    return ExperimentSplits(
-        test_indices=np.sort(test_indices),
-        trainval_indices=np.sort(trainval_indices),
-        validation_folds=folds,
-    )
-
-
 def build_split_assignment_frame(inputs: pd.DataFrame, splits: ExperimentSplits) -> pd.DataFrame:
     assignment = pd.DataFrame(index=inputs.index)
     metadata_columns = get_case_metadata_columns(inputs)
